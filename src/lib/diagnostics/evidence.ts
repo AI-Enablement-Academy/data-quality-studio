@@ -131,6 +131,13 @@ function summarizeCsvContent(content: string) {
   };
 }
 
+// Callers re-render on every keystroke; parse each uploaded file object once.
+// Keyed on the object, so a re-uploaded file (same name or not) is parsed again.
+const csvSummaries = new WeakMap<
+  AssessmentInput["evidence"]["csvFiles"][number],
+  ReturnType<typeof summarizeCsvContent>
+>();
+
 export function summarizeEvidence(input: AssessmentInput): EvidenceSummary {
   const notes: string[] = [];
   const tags: string[] = [];
@@ -138,7 +145,8 @@ export function summarizeEvidence(input: AssessmentInput): EvidenceSummary {
   let confidenceBoost = 0;
 
   for (const file of input.evidence.csvFiles) {
-    const summary = summarizeCsvContent(file.content);
+    const summary = csvSummaries.get(file) ?? summarizeCsvContent(file.content);
+    csvSummaries.set(file, summary);
     notes.push(...summary.notes);
     tags.push(...summary.tags.map((tag) => `${file.fileName}:${tag}`));
     mergeAdjustment(dimensionAdjustments, summary.adjustments);
