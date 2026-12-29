@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactLenis } from "lenis/react";
+import { ReactLenis, useLenis } from "lenis/react";
 import { useEffect, useMemo, useState } from "react";
 
 function useReducedMotionPreference() {
@@ -21,14 +21,57 @@ function useReducedMotionPreference() {
   return prefersReducedMotion;
 }
 
+/**
+ * Runs Lenis frames only while it is animating, instead of `autoRaf`'s endless loop.
+ * Wheel input and programmatic scrolling both start through `scrollTo`; native scrolling needs no frames.
+ */
+function LenisFrameLoop() {
+  const lenis = useLenis();
+
+  useEffect(() => {
+    if (!lenis) {
+      return;
+    }
+
+    let frame = 0;
+    const tick = (time: number) => {
+      lenis.time ||= time - 1000 / 60; // first frame after a sleep advances one frame, not the whole nap
+      lenis.raf(time);
+      if (lenis.isScrolling === "smooth") {
+        frame = requestAnimationFrame(tick);
+      } else {
+        frame = 0;
+        lenis.time = 0;
+      }
+    };
+    const wake = () => {
+      frame ||= requestAnimationFrame(tick);
+    };
+
+    const scrollTo = lenis.scrollTo;
+    lenis.scrollTo = (...args: Parameters<typeof scrollTo>) => {
+      scrollTo.apply(lenis, args);
+      wake();
+    };
+    wake();
+
+    return () => {
+      lenis.scrollTo = scrollTo;
+      cancelAnimationFrame(frame);
+    };
+  }, [lenis]);
+
+  return null;
+}
+
 export function MotionRoot({ children }: { children: React.ReactNode }) {
   const prefersReducedMotion = useReducedMotionPreference();
   const options = useMemo(
     () =>
       prefersReducedMotion
-        ? { autoRaf: true, duration: 0 }
+        ? { autoRaf: false, duration: 0 }
         : {
-            autoRaf: true,
+            autoRaf: false,
             smoothWheel: true,
             lerp: 0.2,
             wheelMultiplier: 1.28,
@@ -39,5 +82,10 @@ export function MotionRoot({ children }: { children: React.ReactNode }) {
     [prefersReducedMotion],
   );
 
-  return <ReactLenis root options={options}>{children}</ReactLenis>;
+  return (
+    <ReactLenis root options={options}>
+      <LenisFrameLoop />
+      {children}
+    </ReactLenis>
+  );
 }
